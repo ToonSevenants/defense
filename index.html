@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>The Traveling Salesperson Challenge</title>
+<title>Traveling Salesperson Problem</title>
 <style>
   :root {
     --bg: #f6f4ef; --ink: #1d1d1b; --muted: #6b6a66; --card: #ffffff;
@@ -19,6 +19,9 @@
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
           padding: 12px; margin: 16px 0; }
   svg { width: 100%; height: auto; display: block; touch-action: manipulation; }
+  .land { fill: #ece6d8; stroke: #a79f8e; stroke-width: 1.5; stroke-linejoin: round; }
+  .scalebar line { stroke: var(--muted); stroke-width: 2; }
+  .scalebar text { font: 12px/1 system-ui, sans-serif; fill: var(--muted); }
   .city { cursor: pointer; }
   .city circle { fill: #fff; stroke: var(--ink); stroke-width: 2; transition: r .12s; }
   .city:hover circle { r: 11; }
@@ -42,37 +45,52 @@
   .notice.ok { background: #d9eede; }
   .hidden { display: none; }
   a { color: var(--accent); }
+  .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+  .lang { display: inline-flex; flex-shrink: 0; border: 1px solid var(--line); border-radius: 8px;
+          overflow: hidden; margin-top: 4px; }
+  .lang button { font: 600 13px/1 system-ui, sans-serif; letter-spacing: .06em; padding: 7px 10px;
+                 border: 0; border-radius: 0; background: transparent; color: var(--muted); }
+  .lang button + button { border-left: 1px solid var(--line); }
+  .lang button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+  button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1 id="title"></h1>
+  <div class="top">
+    <h1 id="title"></h1>
+    <div class="lang" role="group" aria-label="Taal / Language">
+      <button type="button" data-lang="nl">NL</button>
+      <button type="button" data-lang="en">EN</button>
+    </div>
+  </div>
   <p id="intro"></p>
   <p class="muted" id="howto"></p>
 
   <div class="card">
-    <svg id="map" viewBox="0 0 640 600" xmlns="http://www.w3.org/2000/svg" aria-label="Map of cities">
+    <svg id="map" viewBox="0 0 640 540" xmlns="http://www.w3.org/2000/svg" aria-label="Map of cities">
+      <g id="land"></g>
       <g id="edges"></g>
       <g id="cities"></g>
     </svg>
     <div class="status">
       <div class="km"><span id="kmValue">0</span> km <small id="kmLabel"></small></div>
       <div class="btns">
-        <button id="undoBtn">Undo</button>
-        <button id="resetBtn">Start over</button>
-        <button id="lockBtn" class="primary" disabled>Lock in my route</button>
+        <button id="undoBtn"></button>
+        <button id="resetBtn"></button>
+        <button id="lockBtn" class="primary" disabled></button>
       </div>
     </div>
     <div id="confirmBox" class="notice hidden">
       <p id="confirmText"></p>
       <div class="btns">
-        <button id="yesBtn" class="primary">Yes, lock it in</button>
-        <button id="noBtn">No, let me keep trying</button>
+        <button id="yesBtn" class="primary"></button>
+        <button id="noBtn"></button>
       </div>
     </div>
     <div id="doneBox" class="notice ok hidden">
       <p id="doneText"></p>
-      <p><a id="formLink" href="#" target="_top">Continue to the RSVP form &rarr;</a></p>
+      <p><a id="formLink" href="#" target="_top"></a></p>
     </div>
   </div>
   <p class="muted" id="footer"></p>
@@ -91,13 +109,21 @@ const CONFIG = {
   //    (found via "Get pre-filled link" — see the guide). Digits only.
   ROUTE_ENTRY_ID: "1825668934",
 
-  // 3) The texts on the page. Change them freely (e.g. translate to Dutch).
+  // 3) Strict mode: true = no Undo, no Start over, and the route is locked in
+  //    automatically the moment the last city is clicked. Every click is final.
+  //    false = guests can undo and must press "Lock in my route" themselves.
+  STRICT: true,
+
+  // 4) The texts on the page, in Dutch (nl) and English (en). Both blocks have the
+  //    same keys; change the wording freely. The page starts in the visitor's browser
+  //    language (Dutch browsers -> nl, everything else -> en). A link ending in
+  //    ?lang=nl or ?lang=en forces a language, and the NL | EN switch changes it anytime.
   TEXT: {
     nl: {
-      title:       "Het Handelsreizigers probleem",
-      intro:       "Een kleine puzzel als voorproefje op mijn doctoraatsverdediging. Een handelsreiziger " +
+      title:       "Traveling Salesperson Problem",
+      intro:       "Een kleine puzzel als voorproefje op mijn doctoraatsverdediging. Een handelaar " +
                    "moet alle steden hieronder precies één keer bezoeken en daarna terugkeren naar zijn " +
-                   "vertrekpunt. Vind jij de kortste rondreis?",
+                   "vertrekpunt. Vind jij de kortste route?",
       howto:       "Klik de steden aan in de volgorde waarin je ze wilt bezoeken. De route wordt getekend " +
                    "terwijl je klikt. Klik nog eens op de laatste stad (of op Ongedaan maken) om een stap " +
                    "terug te gaan. Zijn alle steden verbonden, leg dan je route vast. Je hebt maar één poging!",
@@ -117,7 +143,7 @@ const CONFIG = {
       mapLabel:    "Kaart met de steden",
     },
     en: {
-      title:       "The Traveling Salesperson Challenge",
+      title:       "Traveling Salesperson Problem",
       intro:       "A small puzzle as a teaser for my PhD defense. A salesperson has to visit every city " +
                    "below exactly once and then return to where they started. Can you find the shortest round trip?",
       howto:       "Click the cities in the order you want to visit them. The route is drawn as you go. " +
@@ -140,41 +166,51 @@ const CONFIG = {
     },
   },
 
-  // 4) The cities: name, longitude, latitude. Add, remove or replace as you like.
+  // 5) The cities: name (Dutch, also used in the saved route and by ranking.py),
+  //    en (label shown on the English page), longitude, latitude, and optionally
+  //    label: "left" to put the name on the left of the dot when it overlaps something.
   //    (11 cities gives 1,814,400 possible round trips — plenty to make it hard.)
   CITIES: [
-    { name: "Brugge",    lon: 3.22, lat: 51.21 },
-    { name: "Gent",      lon: 3.72, lat: 51.05 },
-    { name: "Antwerpen", lon: 4.40, lat: 51.22 },
-    { name: "Brussel",   lon: 4.35, lat: 50.85 },
-    { name: "Leuven",    lon: 4.70, lat: 50.88 },
-    { name: "Hasselt",   lon: 5.34, lat: 50.93 },
-    { name: "Luik",      lon: 5.57, lat: 50.63 },
-    { name: "Namen",     lon: 4.87, lat: 50.47 },
-    { name: "Charleroi", lon: 4.44, lat: 50.41 },
-    { name: "Bergen",    lon: 3.95, lat: 50.45 },
-    { name: "Aarlen",    lon: 5.81, lat: 49.68 },
+    { name: "Brugge",    en: "Bruges",    lon: 3.22, lat: 51.21 },
+    { name: "Gent",      en: "Ghent",     lon: 3.72, lat: 51.05 },
+    { name: "Antwerpen", en: "Antwerp",   lon: 4.40, lat: 51.22 },
+    { name: "Brussel",   en: "Brussels",  lon: 4.35, lat: 50.85, label: "left" },
+    { name: "Leuven",    en: "Leuven",    lon: 4.70, lat: 50.88 },
+    { name: "Hasselt",   en: "Hasselt",   lon: 5.34, lat: 50.93 },
+    { name: "Luik",      en: "Liège",     lon: 5.57, lat: 50.63 },
+    { name: "Namen",     en: "Namur",     lon: 4.87, lat: 50.47 },
+    { name: "Charleroi", en: "Charleroi", lon: 4.44, lat: 50.41 },
+    { name: "Bergen",    en: "Mons",      lon: 3.95, lat: 50.45 },
+    { name: "Aarlen",    en: "Arlon",     lon: 5.81, lat: 49.68 },
   ],
 };
 /* ===================== end of configuration ========================= */
 
 
+/* ----- Outline of Belgium (lon, lat), simplified from Natural Earth (public domain) ----- */
+const BORDER = [[2.522,51.087],[3.127,51.33],[3.35,51.376],[3.353,51.289],[3.393,51.247],[3.501,51.24],[3.515,51.281],[3.609,51.291],[3.757,51.262],[3.807,51.205],[3.926,51.207],[4.167,51.296],[4.221,51.369],[4.307,51.271],[4.329,51.296],[4.289,51.31],[4.261,51.369],[4.412,51.357],[4.376,51.443],[4.484,51.475],[4.534,51.468],[4.52,51.428],[4.541,51.419],[4.631,51.418],[4.732,51.485],[4.779,51.495],[4.822,51.475],[4.822,51.414],[4.768,51.426],[4.761,51.413],[4.909,51.392],[5.027,51.477],[5.081,51.438],[5.067,51.374],[5.125,51.313],[5.215,51.294],[5.215,51.259],[5.387,51.259],[5.492,51.286],[5.535,51.262],[5.567,51.208],[5.657,51.18],[5.729,51.183],[5.78,51.153],[5.83,51.156],[5.823,51.119],[5.845,51.104],[5.805,51.097],[5.722,50.96],[5.765,50.96],[5.621,50.852],[5.625,50.83],[5.701,50.796],[5.708,50.754],[5.751,50.773],[5.794,50.752],[5.996,50.751],[6.01,50.709],[6.082,50.714],[6.161,50.643],[6.158,50.622],[6.251,50.609],[6.161,50.543],[6.197,50.491],[6.338,50.481],[6.338,50.367],[6.374,50.315],[6.298,50.308],[6.255,50.256],[6.158,50.222],[6.165,50.182],[6.122,50.165],[6.118,50.121],[6.086,50.16],[6.028,50.15],[5.999,50.175],[5.96,50.165],[5.942,50.128],[5.87,50.091],[5.837,50.018],[5.801,50.003],[5.812,49.977],[5.715,49.881],[5.758,49.857],[5.733,49.859],[5.719,49.825],[5.737,49.788],[5.78,49.773],[5.805,49.722],[5.852,49.714],[5.841,49.673],[5.881,49.658],[5.837,49.56],[5.791,49.538],[5.643,49.543],[5.603,49.513],[5.546,49.523],[5.456,49.5],[5.456,49.537],[5.402,49.603],[5.333,49.626],[5.297,49.613],[5.301,49.663],[5.258,49.692],[5.168,49.687],[5.081,49.753],[4.97,49.797],[4.847,49.795],[4.837,49.859],[4.862,49.913],[4.783,49.959],[4.826,50.063],[4.847,50.091],[4.862,50.084],[4.862,50.148],[4.79,50.153],[4.682,50.084],[4.657,49.989],[4.466,49.935],[4.279,49.96],[4.199,49.954],[4.131,49.976],[4.131,50.018],[4.21,50.06],[4.181,50.128],[4.127,50.128],[4.156,50.212],[4.203,50.241],[4.185,50.266],[4.124,50.258],[4.099,50.295],[4.005,50.344],[3.897,50.325],[3.839,50.345],[3.757,50.347],[3.695,50.298],[3.663,50.318],[3.645,50.445],[3.609,50.477],[3.497,50.487],[3.476,50.519],[3.361,50.489],[3.271,50.526],[3.245,50.671],[3.13,50.779],[2.947,50.749],[2.885,50.697],[2.767,50.734],[2.691,50.808],[2.619,50.817],[2.587,50.845],[2.576,50.911],[2.608,50.962],[2.558,51.001],[2.522,51.087]];
+
 /* ----- Geometry: convert lon/lat to km on a flat plane, then to pixels ----- */
 const lat0 = CONFIG.CITIES.reduce((s, c) => s + c.lat, 0) / CONFIG.CITIES.length;
 const KM_PER_DEG_LAT = 111.0;
 const KM_PER_DEG_LON = 111.0 * Math.cos(lat0 * Math.PI / 180);
-const minLon = Math.min(...CONFIG.CITIES.map(c => c.lon));
-const maxLat = Math.max(...CONFIG.CITIES.map(c => c.lat));
+const allLon = BORDER.map(p => p[0]).concat(CONFIG.CITIES.map(c => c.lon));
+const allLat = BORDER.map(p => p[1]).concat(CONFIG.CITIES.map(c => c.lat));
+const minLon = Math.min(...allLon), maxLat = Math.max(...allLat);
 const cities = CONFIG.CITIES.map((c, i) => ({
-  i, name: c.name,
+  i, name: c.name, en: c.en || c.name, label: c.label,
   kx: (c.lon - minLon) * KM_PER_DEG_LON,
   ky: (maxLat - c.lat) * KM_PER_DEG_LAT,
 }));
-const spanX = Math.max(...cities.map(c => c.kx)), spanY = Math.max(...cities.map(c => c.ky));
-const W = 640, H = 600, M = 50;
-const scale = Math.min((W - 2 * M) / spanX, (H - 2 * M) / spanY);
-const offX = (W - spanX * scale) / 2, offY = (H - spanY * scale) / 2;
-cities.forEach(c => { c.x = offX + c.kx * scale; c.y = offY + c.ky * scale; });
+const toKm = (lon, lat) => [(lon - minLon) * KM_PER_DEG_LON, (maxLat - lat) * KM_PER_DEG_LAT];
+const spanX = (Math.max(...allLon) - minLon) * KM_PER_DEG_LON;
+const spanY = (maxLat - Math.min(...allLat)) * KM_PER_DEG_LAT;
+const W = 640, M = 24;
+const scale = (W - 2 * M) / spanX;                 // pixels per km
+const H = Math.round(spanY * scale + 2 * M);
+const px = (kx, ky) => [M + kx * scale, M + ky * scale];
+cities.forEach(c => { [c.x, c.y] = px(c.kx, c.ky); });
+document.getElementById("map").setAttribute("viewBox", `0 0 ${W} ${H}`);
 
 function dist(a, b) { return Math.hypot(a.kx - b.kx, a.ky - b.ky); }
 function tourLength(route, closed) {
@@ -189,21 +225,45 @@ function routeString(route) {
   return names.join(" > ") + " (" + Math.round(tourLength(route, true)) + " km)";
 }
 
+const $ = id => document.getElementById(id) || {};
+
 /* ----- State ----- */
 const STORAGE_KEY = "tsp_locked_route_v1";
 let route = [];
 let locked = false;
 
 /* ----- Rendering ----- */
-const T = CONFIG.TEXT;
-document.getElementById("title").textContent = T.title;
-document.getElementById("intro").textContent = T.intro;
-document.getElementById("howto").textContent = T.howto;
-document.getElementById("kmLabel").textContent = T.kmLabel;
-document.getElementById("confirmText").textContent = T.confirm;
-document.getElementById("doneText").textContent = T.done;
-document.getElementById("footer").textContent = T.footer;
-document.title = T.title;
+if (CONFIG.STRICT) { document.getElementById("undoBtn").remove(); document.getElementById("resetBtn").remove(); document.getElementById("lockBtn").remove(); }
+
+/* ----- Language ----- */
+const LANG_KEY = "tsp_lang";
+function pickLanguage() {
+  const fromLink = new URLSearchParams(location.search).get("lang");
+  if (CONFIG.TEXT[fromLink]) return fromLink;
+  try { const saved = localStorage.getItem(LANG_KEY); if (CONFIG.TEXT[saved]) return saved; } catch (e) {}
+  const prefs = navigator.languages || [navigator.language || ""];
+  return prefs.some(l => /^nl/i.test(l)) ? "nl" : "en";
+}
+function setLanguage(lang) {
+  const T = CONFIG.TEXT[lang];
+  const put = (id, txt) => { const e = document.getElementById(id); if (e) e.textContent = txt; };
+  put("title", T.title); put("intro", T.intro);
+  put("howto", CONFIG.STRICT ? T.howtoStrict : T.howto);
+  put("kmLabel", T.kmLabel); put("undoBtn", T.undo); put("resetBtn", T.reset); put("lockBtn", T.lock);
+  put("confirmText", T.confirm); put("yesBtn", T.yes); put("noBtn", T.no);
+  put("doneText", T.done); put("formLink", T.formLink); put("footer", T.footer);
+  document.title = T.title;
+  document.documentElement.lang = lang;
+  document.getElementById("map").setAttribute("aria-label", T.mapLabel);
+  document.querySelectorAll(".city .name").forEach(t => {
+    const c = cities[+t.parentNode.dataset.i];
+    t.textContent = lang === "nl" ? c.name : c.en;
+  });
+  document.querySelectorAll(".lang button").forEach(b =>
+    b.setAttribute("aria-pressed", b.dataset.lang === lang ? "true" : "false"));
+  try { localStorage.setItem(LANG_KEY, lang); } catch (e) {}
+}
+document.querySelectorAll(".lang button").forEach(b => b.onclick = () => setLanguage(b.dataset.lang));
 
 const svg = document.getElementById("map");
 const gEdges = document.getElementById("edges");
@@ -216,12 +276,28 @@ function el(tag, attrs) {
   return e;
 }
 
+(function drawLand() {
+  const land = document.getElementById("land");
+  const d = BORDER.map(([lon, lat], k) => {
+    const [x, y] = px(...toKm(lon, lat));
+    return (k ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1);
+  }).join("") + "Z";
+  land.appendChild(el("path", { class: "land", d }));
+  const bar = el("g", { class: "scalebar" }), x0 = M + 4, y0 = H - M - 4, len = 50 * scale;
+  bar.appendChild(el("line", { x1: x0, y1: y0, x2: x0 + len, y2: y0 }));
+  bar.appendChild(el("line", { x1: x0, y1: y0 - 5, x2: x0, y2: y0 + 5 }));
+  bar.appendChild(el("line", { x1: x0 + len, y1: y0 - 5, x2: x0 + len, y2: y0 + 5 }));
+  const t = el("text", { x: x0, y: y0 - 10 }); t.textContent = "50 km";
+  bar.appendChild(t);
+  land.appendChild(bar);
+})();
+
 cities.forEach(c => {
   const g = el("g", { class: "city", "data-i": c.i });
   g.appendChild(el("circle", { cx: c.x, cy: c.y, r: 9 }));
   // label placed to the right, or left if near the right edge
-  const right = c.x < W - 90;
-  const label = el("text", { x: right ? c.x + 14 : c.x - 14, y: c.y + 5,
+  const right = c.label !== "left" && c.x < W - 90;   // label: "left" puts the name on the left
+  const label = el("text", { class: "name", x: right ? c.x + 14 : c.x - 14, y: c.y + 5,
                              "text-anchor": right ? "start" : "end" });
   label.textContent = c.name;
   g.appendChild(label);
@@ -251,9 +327,9 @@ function draw() {
     g.querySelector(".order").textContent = pos >= 0 ? pos + 1 : "";
   });
   document.getElementById("kmValue").textContent = Math.round(tourLength(route, complete));
-  document.getElementById("lockBtn").disabled = !complete || locked;
-  document.getElementById("undoBtn").disabled = route.length === 0 || locked;
-  document.getElementById("resetBtn").disabled = route.length === 0 || locked;
+  $("lockBtn").disabled = !complete || locked;
+  $("undoBtn").disabled = route.length === 0 || locked;
+  $("resetBtn").disabled = route.length === 0 || locked;
   svg.classList.toggle("locked", locked);
 }
 
@@ -261,16 +337,17 @@ function onCityClick(i) {
   if (locked) return;
   const pos = route.indexOf(i);
   if (pos === -1) { if (route.length < cities.length) route.push(i); }
-  else if (pos === route.length - 1) route.pop();     // clicking the last city = undo
+  else if (pos === route.length - 1 && !CONFIG.STRICT) route.pop();   // clicking the last city = undo
   hideConfirm();
   draw();
+  if (CONFIG.STRICT && route.length === cities.length) lockRoute();   // strict: last click locks it in
 }
 
 /* ----- Buttons ----- */
 function hideConfirm() { document.getElementById("confirmBox").classList.add("hidden"); }
-document.getElementById("undoBtn").onclick = () => { route.pop(); hideConfirm(); draw(); };
-document.getElementById("resetBtn").onclick = () => { route = []; hideConfirm(); draw(); };
-document.getElementById("lockBtn").onclick = () => {
+$("undoBtn").onclick = () => { route.pop(); hideConfirm(); draw(); };
+$("resetBtn").onclick = () => { route = []; hideConfirm(); draw(); };
+$("lockBtn").onclick = () => {
   document.getElementById("confirmBox").classList.remove("hidden");
   document.getElementById("confirmBox").scrollIntoView({ behavior: "smooth", block: "nearest" });
 };
@@ -299,6 +376,8 @@ function showDone(str) {
 }
 
 /* ----- On load: restore a locked route (one attempt only) ----- */
+setLanguage(pickLanguage());
+
 (function init() {
   // Visiting  yourpage.html?reset=1  clears the lock, handy while testing.
   if (new URLSearchParams(location.search).get("reset") === "1") {
