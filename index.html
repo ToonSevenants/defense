@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Traveling Salesperson Challenge</title>
+<style>
+  :root {
+    --bg: #f6f4ef; --ink: #1d1d1b; --muted: #6b6a66; --card: #ffffff;
+    --accent: #b8432c; --accent-soft: #f3d9d2; --ok: #2f7a4f; --line: #d9d5cc;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.5 Georgia, "Times New Roman", serif; }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.7rem; margin: 0 0 6px; }
+  p { margin: 0 0 12px; }
+  .muted { color: var(--muted); font-size: 0.95rem; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+          padding: 12px; margin: 16px 0; }
+  svg { width: 100%; height: auto; display: block; touch-action: manipulation; }
+  .city { cursor: pointer; }
+  .city circle { fill: #fff; stroke: var(--ink); stroke-width: 2; transition: r .12s; }
+  .city:hover circle { r: 11; }
+  .city.visited circle { fill: var(--ink); }
+  .city.start circle { fill: var(--accent); stroke: var(--accent); }
+  .city text { font: 600 13px/1 system-ui, sans-serif; fill: var(--ink); pointer-events: none;
+               paint-order: stroke; stroke: #fff; stroke-width: 4px; }
+  .city .order { font: 700 10px/1 system-ui, sans-serif; fill: #fff; stroke: none; text-anchor: middle; }
+  .locked .city { cursor: default; }
+  .locked .city:hover circle { r: 9; }
+  .status { display: flex; justify-content: space-between; align-items: center; gap: 12px;
+            flex-wrap: wrap; margin-top: 8px; }
+  .km { font: 700 1.5rem/1 system-ui, sans-serif; }
+  .km small { font-weight: 400; font-size: 0.9rem; color: var(--muted); }
+  .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  button { font: 600 15px system-ui, sans-serif; padding: 9px 16px; border-radius: 8px;
+           border: 1px solid var(--ink); background: #fff; color: var(--ink); cursor: pointer; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .notice { background: var(--accent-soft); border-radius: 8px; padding: 12px; margin-top: 12px; }
+  .notice.ok { background: #d9eede; }
+  .hidden { display: none; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1 id="title"></h1>
+  <p id="intro"></p>
+  <p class="muted" id="howto"></p>
+
+  <div class="card">
+    <svg id="map" viewBox="0 0 640 600" xmlns="http://www.w3.org/2000/svg" aria-label="Map of cities">
+      <g id="edges"></g>
+      <g id="cities"></g>
+    </svg>
+    <div class="status">
+      <div class="km"><span id="kmValue">0</span> km <small id="kmLabel"></small></div>
+      <div class="btns">
+        <button id="undoBtn">Undo</button>
+        <button id="resetBtn">Start over</button>
+        <button id="lockBtn" class="primary" disabled>Lock in my route</button>
+      </div>
+    </div>
+    <div id="confirmBox" class="notice hidden">
+      <p id="confirmText"></p>
+      <div class="btns">
+        <button id="yesBtn" class="primary">Yes, lock it in</button>
+        <button id="noBtn">No, let me keep trying</button>
+      </div>
+    </div>
+    <div id="doneBox" class="notice ok hidden">
+      <p id="doneText"></p>
+      <p><a id="formLink" href="#" target="_top">Continue to the RSVP form &rarr;</a></p>
+    </div>
+  </div>
+  <p class="muted" id="footer"></p>
+</div>
+
+<script>
+/* =====================================================================
+   CONFIGURATION  —  this is the ONLY part you need to edit.
+   ===================================================================== */
+const CONFIG = {
+
+  // 1) The link of your Google Form (the normal "viewform" link).
+  FORM_URL: "https://docs.google.com/forms/d/e/1FAIpQLSdTj67gwazRCRYuse7syxy1sjVh_tL1MYaJahFuDsaIHokguQ/viewform",
+
+  // 2) The "entry" number of the question that stores the route
+  //    (found via "Get pre-filled link" — see the guide). Digits only.
+  ROUTE_ENTRY_ID: "1825668934",
+
+  // 3) The texts on the page. Change them freely (e.g. translate to Dutch).
+  TEXT: {
+    nl: {
+      title:       "Het Handelsreizigers probleem",
+      intro:       "Een kleine puzzel als voorproefje op mijn doctoraatsverdediging. Een handelsreiziger " +
+                   "moet alle steden hieronder precies één keer bezoeken en daarna terugkeren naar zijn " +
+                   "vertrekpunt. Vind jij de kortste rondreis?",
+      howto:       "Klik de steden aan in de volgorde waarin je ze wilt bezoeken. De route wordt getekend " +
+                   "terwijl je klikt. Klik nog eens op de laatste stad (of op Ongedaan maken) om een stap " +
+                   "terug te gaan. Zijn alle steden verbonden, leg dan je route vast. Je hebt maar één poging!",
+      howtoStrict: "Klik de steden aan in de volgorde waarin je ze wilt bezoeken. De route wordt getekend " +
+                   "terwijl je klikt. Opgelet: elke klik is definitief, je kunt niets ongedaan maken. Zodra " +
+                   "je de laatste stad aanklikt, ligt je route vast.",
+      kmLabel:     "totale afstand",
+      undo:        "Ongedaan maken",
+      reset:       "Opnieuw beginnen",
+      lock:        "Route vastleggen",
+      confirm:     "Zeker? Eens vastgelegd is je route definitief en word je doorgestuurd naar een kort formulier.",
+      yes:         "Ja, leg vast",
+      no:          "Nee, ik probeer nog even",
+      done:        "Je route is vastgelegd. Bedankt om mee te spelen! De rangschikking wordt onthuld op de verdediging.",
+      formLink:    "Verder naar het formulier \u2192",
+      footer:      "Afstanden zijn hemelsbrede afstanden tussen de steden.",
+      mapLabel:    "Kaart met de steden",
+    },
+    en: {
+      title:       "The Traveling Salesperson Challenge",
+      intro:       "A small puzzle as a teaser for my PhD defense. A salesperson has to visit every city " +
+                   "below exactly once and then return to where they started. Can you find the shortest round trip?",
+      howto:       "Click the cities in the order you want to visit them. The route is drawn as you go. " +
+                   "Click the last city again (or Undo) to go back a step. When all cities are connected, " +
+                   "lock in your route. You only get one attempt!",
+      howtoStrict: "Click the cities in the order you want to visit them. The route is drawn as you go. " +
+                   "Careful: every click is final, there is no undo. The moment you click the last city, " +
+                   "your route is locked in.",
+      kmLabel:     "total distance",
+      undo:        "Undo",
+      reset:       "Start over",
+      lock:        "Lock in my route",
+      confirm:     "Are you sure? Once locked in, your route is final and you will be taken to a short form.",
+      yes:         "Yes, lock it in",
+      no:          "No, let me keep trying",
+      done:        "Your route is locked in. Thanks for playing! The ranking will be revealed at the defense.",
+      formLink:    "Continue to the form \u2192",
+      footer:      "Distances are straight-line distances between the cities.",
+      mapLabel:    "Map of the cities",
+    },
+  },
+
+  // 4) The cities: name, longitude, latitude. Add, remove or replace as you like.
+  //    (11 cities gives 1,814,400 possible round trips — plenty to make it hard.)
+  CITIES: [
+    { name: "Brugge",    lon: 3.22, lat: 51.21 },
+    { name: "Gent",      lon: 3.72, lat: 51.05 },
+    { name: "Antwerpen", lon: 4.40, lat: 51.22 },
+    { name: "Brussel",   lon: 4.35, lat: 50.85 },
+    { name: "Leuven",    lon: 4.70, lat: 50.88 },
+    { name: "Hasselt",   lon: 5.34, lat: 50.93 },
+    { name: "Luik",      lon: 5.57, lat: 50.63 },
+    { name: "Namen",     lon: 4.87, lat: 50.47 },
+    { name: "Charleroi", lon: 4.44, lat: 50.41 },
+    { name: "Bergen",    lon: 3.95, lat: 50.45 },
+    { name: "Aarlen",    lon: 5.81, lat: 49.68 },
+  ],
+};
+/* ===================== end of configuration ========================= */
+
+
+/* ----- Geometry: convert lon/lat to km on a flat plane, then to pixels ----- */
+const lat0 = CONFIG.CITIES.reduce((s, c) => s + c.lat, 0) / CONFIG.CITIES.length;
+const KM_PER_DEG_LAT = 111.0;
+const KM_PER_DEG_LON = 111.0 * Math.cos(lat0 * Math.PI / 180);
+const minLon = Math.min(...CONFIG.CITIES.map(c => c.lon));
+const maxLat = Math.max(...CONFIG.CITIES.map(c => c.lat));
+const cities = CONFIG.CITIES.map((c, i) => ({
+  i, name: c.name,
+  kx: (c.lon - minLon) * KM_PER_DEG_LON,
+  ky: (maxLat - c.lat) * KM_PER_DEG_LAT,
+}));
+const spanX = Math.max(...cities.map(c => c.kx)), spanY = Math.max(...cities.map(c => c.ky));
+const W = 640, H = 600, M = 50;
+const scale = Math.min((W - 2 * M) / spanX, (H - 2 * M) / spanY);
+const offX = (W - spanX * scale) / 2, offY = (H - spanY * scale) / 2;
+cities.forEach(c => { c.x = offX + c.kx * scale; c.y = offY + c.ky * scale; });
+
+function dist(a, b) { return Math.hypot(a.kx - b.kx, a.ky - b.ky); }
+function tourLength(route, closed) {
+  let L = 0;
+  for (let k = 1; k < route.length; k++) L += dist(cities[route[k - 1]], cities[route[k]]);
+  if (closed && route.length > 1) L += dist(cities[route[route.length - 1]], cities[route[0]]);
+  return L;
+}
+function routeString(route) {
+  const names = route.map(i => cities[i].name);
+  names.push(cities[route[0]].name);
+  return names.join(" > ") + " (" + Math.round(tourLength(route, true)) + " km)";
+}
+
+/* ----- State ----- */
+const STORAGE_KEY = "tsp_locked_route_v1";
+let route = [];
+let locked = false;
+
+/* ----- Rendering ----- */
+const T = CONFIG.TEXT;
+document.getElementById("title").textContent = T.title;
+document.getElementById("intro").textContent = T.intro;
+document.getElementById("howto").textContent = T.howto;
+document.getElementById("kmLabel").textContent = T.kmLabel;
+document.getElementById("confirmText").textContent = T.confirm;
+document.getElementById("doneText").textContent = T.done;
+document.getElementById("footer").textContent = T.footer;
+document.title = T.title;
+
+const svg = document.getElementById("map");
+const gEdges = document.getElementById("edges");
+const gCities = document.getElementById("cities");
+const NS = "http://www.w3.org/2000/svg";
+
+function el(tag, attrs) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  return e;
+}
+
+cities.forEach(c => {
+  const g = el("g", { class: "city", "data-i": c.i });
+  g.appendChild(el("circle", { cx: c.x, cy: c.y, r: 9 }));
+  // label placed to the right, or left if near the right edge
+  const right = c.x < W - 90;
+  const label = el("text", { x: right ? c.x + 14 : c.x - 14, y: c.y + 5,
+                             "text-anchor": right ? "start" : "end" });
+  label.textContent = c.name;
+  g.appendChild(label);
+  const order = el("text", { class: "order", x: c.x, y: c.y + 3.5 });
+  g.appendChild(order);
+  g.addEventListener("click", () => onCityClick(c.i));
+  gCities.appendChild(g);
+});
+
+function draw() {
+  gEdges.innerHTML = "";
+  const complete = route.length === cities.length;
+  for (let k = 1; k < route.length; k++) {
+    const a = cities[route[k - 1]], b = cities[route[k]];
+    gEdges.appendChild(el("line", { x1: a.x, y1: a.y, x2: b.x, y2: b.y,
+      stroke: "#b8432c", "stroke-width": 3, "stroke-linecap": "round" }));
+  }
+  if (complete) {
+    const a = cities[route[route.length - 1]], b = cities[route[0]];
+    gEdges.appendChild(el("line", { x1: a.x, y1: a.y, x2: b.x, y2: b.y,
+      stroke: "#b8432c", "stroke-width": 3, "stroke-linecap": "round", "stroke-dasharray": "8 6" }));
+  }
+  gCities.querySelectorAll(".city").forEach(g => {
+    const i = +g.dataset.i, pos = route.indexOf(i);
+    g.classList.toggle("visited", pos >= 0);
+    g.classList.toggle("start", pos === 0);
+    g.querySelector(".order").textContent = pos >= 0 ? pos + 1 : "";
+  });
+  document.getElementById("kmValue").textContent = Math.round(tourLength(route, complete));
+  document.getElementById("lockBtn").disabled = !complete || locked;
+  document.getElementById("undoBtn").disabled = route.length === 0 || locked;
+  document.getElementById("resetBtn").disabled = route.length === 0 || locked;
+  svg.classList.toggle("locked", locked);
+}
+
+function onCityClick(i) {
+  if (locked) return;
+  const pos = route.indexOf(i);
+  if (pos === -1) { if (route.length < cities.length) route.push(i); }
+  else if (pos === route.length - 1) route.pop();     // clicking the last city = undo
+  hideConfirm();
+  draw();
+}
+
+/* ----- Buttons ----- */
+function hideConfirm() { document.getElementById("confirmBox").classList.add("hidden"); }
+document.getElementById("undoBtn").onclick = () => { route.pop(); hideConfirm(); draw(); };
+document.getElementById("resetBtn").onclick = () => { route = []; hideConfirm(); draw(); };
+document.getElementById("lockBtn").onclick = () => {
+  document.getElementById("confirmBox").classList.remove("hidden");
+  document.getElementById("confirmBox").scrollIntoView({ behavior: "smooth", block: "nearest" });
+};
+document.getElementById("noBtn").onclick = hideConfirm;
+document.getElementById("yesBtn").onclick = lockRoute;
+
+function formUrlFor(str) {
+  return CONFIG.FORM_URL + "?usp=pp_url&entry." + CONFIG.ROUTE_ENTRY_ID + "=" + encodeURIComponent(str);
+}
+
+function lockRoute() {
+  const str = routeString(route);
+  locked = true;
+  hideConfirm();
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ route, str, when: new Date().toISOString() })); }
+  catch (e) { /* private mode etc. — ignore */ }
+  showDone(str);
+  draw();
+  window.location.href = formUrlFor(str);     // hand the route over to the Google Form
+}
+
+function showDone(str) {
+  const box = document.getElementById("doneBox");
+  box.classList.remove("hidden");
+  document.getElementById("formLink").href = formUrlFor(str);
+}
+
+/* ----- On load: restore a locked route (one attempt only) ----- */
+(function init() {
+  // Visiting  yourpage.html?reset=1  clears the lock, handy while testing.
+  if (new URLSearchParams(location.search).get("reset") === "1") {
+    try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+  }
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch (e) {}
+  if (saved && Array.isArray(saved.route) && saved.route.length === cities.length) {
+    route = saved.route; locked = true; showDone(saved.str);
+  }
+  draw();
+})();
+</script>
+</body>
+</html>
